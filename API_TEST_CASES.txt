@@ -1,0 +1,313 @@
+================================================================================
+RANDOM BANK - DIGITAL ONBOARDING REST API TEST SUITE (COPY-PASTE GUIDE)
+Base URL: http://localhost:8080
+================================================================================
+
+NOTE ON RATE LIMITING:
+The legacy database accepts a maximum of 2 requests per second.
+Wait ~1 second between running individual test cases below unless you are
+explicitly testing Case 12 (Rate Limit Exceeded).
+
+--------------------------------------------------------------------------------
+CASE 1: REGISTER CUSTOMER - HAPPY PATH (NETHERLANDS)
+--------------------------------------------------------------------------------
+Method:  POST
+URL:     http://localhost:8080/register
+Headers: Content-Type: application/json
+
+Request Body (Copy-Paste):
+{
+  "name": "Jan de Vries",
+  "username": "jandevries",
+  "dateOfBirth": "1995-06-15",
+  "address": {
+    "street": "Keizersgracht 120",
+    "city": "Amsterdam",
+    "postalCode": "1015 CW",
+    "countryCode": "NL"
+  }
+}
+
+Expected Status: 201 Created
+Expected Response:
+{
+  "message": "Registration successful. Please use your generated password to log in.",
+  "username": "jandevries",
+  "defaultPassword": "<12-char-generated-password>"
+}
+--> ACTION: Copy the returned "defaultPassword" for Case 4.
+
+--------------------------------------------------------------------------------
+CASE 2: REGISTER CUSTOMER - HAPPY PATH (BELGIUM)
+--------------------------------------------------------------------------------
+Method:  POST
+URL:     http://localhost:8080/register
+Headers: Content-Type: application/json
+
+Request Body (Copy-Paste):
+{
+  "name": "Marie Peeters",
+  "username": "mariepeeters",
+  "dateOfBirth": "1992-03-22",
+  "address": {
+    "street": "Meir 45",
+    "city": "Antwerp",
+    "postalCode": "2000",
+    "countryCode": "BE"
+  }
+}
+
+Expected Status: 201 Created
+Expected Response:
+{
+  "message": "Registration successful. Please use your generated password to log in.",
+  "username": "mariepeeters",
+  "defaultPassword": "<12-char-generated-password>"
+}
+
+--------------------------------------------------------------------------------
+CASE 3: REGISTER CUSTOMER - EXACTLY 18 YEARS OLD (BOUNDARY EDGE CASE)
+--------------------------------------------------------------------------------
+Method:  POST
+URL:     http://localhost:8080/register
+Headers: Content-Type: application/json
+
+Request Body (Copy-Paste - adjust date to at least 18 years before today):
+{
+  "name": "Lucas Bakker",
+  "username": "lucasbakker",
+  "dateOfBirth": "2008-12-12",
+  "address": {
+    "street": "Coolsingel 40",
+    "city": "Rotterdam",
+    "postalCode": "3011 AD",
+    "countryCode": "NL"
+  }
+}
+
+Expected Status: 201 Created
+
+--------------------------------------------------------------------------------
+CASE 4: LOGIN - HAPPY PATH
+--------------------------------------------------------------------------------
+Method:  POST
+URL:     http://localhost:8080/login
+Headers: Content-Type: application/json
+
+Request Body (Copy-Paste & replace password with Case 1 output):
+{
+  "username": "jandevries",
+  "password": "PASTE_GENERATED_PASSWORD_HERE"
+}
+
+Expected Status: 200 OK
+Expected Response:
+{
+  "message": "Login successful",
+  "username": "jandevries",
+  "accessToken": "<uuid-session-token>"
+}
+--> ACTION: Copy the returned "accessToken" for Case 5.
+
+--------------------------------------------------------------------------------
+CASE 5: ACCOUNT OVERVIEW - HAPPY PATH
+--------------------------------------------------------------------------------
+Method:  GET
+URL:     http://localhost:8080/overview
+Headers: Authorization: Bearer PASTE_ACCESS_TOKEN_HERE
+Body:    (None)
+
+Expected Status: 200 OK
+Expected Response:
+{
+  "accountNumber": "NL39RNDB1000000001",
+  "accountType": "CURRENT",
+  "balance": 0.00,
+  "currency": "EUR"
+}
+
+--------------------------------------------------------------------------------
+CASE 6: ERROR - DUPLICATE USERNAME (CASE-INSENSITIVE CHECK)
+--------------------------------------------------------------------------------
+Method:  POST
+URL:     http://localhost:8080/register
+Headers: Content-Type: application/json
+
+Request Body (Copy-Paste):
+{
+  "name": "Jan Duplicate",
+  "username": "JanDeVries",
+  "dateOfBirth": "1990-01-10",
+  "address": {
+    "street": "Damrak 1",
+    "city": "Amsterdam",
+    "postalCode": "1012 LG",
+    "countryCode": "NL"
+  }
+}
+
+Expected Status: 409 Conflict
+Expected Response:
+{
+  "timestamp": "...",
+  "status": 409,
+  "error": "Username Unavailable",
+  "message": "Username 'JanDeVries' is already taken. Please choose another.",
+  "details": []
+}
+
+--------------------------------------------------------------------------------
+CASE 7: ERROR - DISALLOWED COUNTRY (OUTSIDE NL / BE)
+--------------------------------------------------------------------------------
+Method:  POST
+URL:     http://localhost:8080/register
+Headers: Content-Type: application/json
+
+Request Body (Copy-Paste):
+{
+  "name": "Hans Mueller",
+  "username": "hansmueller",
+  "dateOfBirth": "1988-08-20",
+  "address": {
+    "street": "Unter den Linden 10",
+    "city": "Berlin",
+    "postalCode": "10117",
+    "countryCode": "DE"
+  }
+}
+
+Expected Status: 403 Forbidden
+Expected Response:
+{
+  "timestamp": "...",
+  "status": 403,
+  "error": "Country Not Supported",
+  "message": "Registration is currently restricted to residents of: [NL, BE]",
+  "details": []
+}
+
+--------------------------------------------------------------------------------
+CASE 8: ERROR - UNDERAGE CUSTOMER (UNDER 18 YEARS OLD)
+--------------------------------------------------------------------------------
+Method:  POST
+URL:     http://localhost:8080/register
+Headers: Content-Type: application/json
+
+Request Body (Copy-Paste):
+{
+  "name": "Emma Jansen",
+  "username": "emmajansen",
+  "dateOfBirth": "2011-04-15",
+  "address": {
+    "street": "Oudegracht 50",
+    "city": "Utrecht",
+    "postalCode": "3511 AR",
+    "countryCode": "NL"
+  }
+}
+
+Expected Status: 400 Bad Request
+Expected Response:
+{
+  "timestamp": "...",
+  "status": 400,
+  "error": "Validation Failed",
+  "message": "Invalid input fields",
+  "details": [
+    "dateOfBirth: Customer must be at least 18 years old"
+  ]
+}
+
+--------------------------------------------------------------------------------
+CASE 9: ERROR - MISSING REQUIRED FIELDS & SHORT USERNAME
+--------------------------------------------------------------------------------
+Method:  POST
+URL:     http://localhost:8080/register
+Headers: Content-Type: application/json
+
+Request Body (Copy-Paste):
+{
+  "name": "",
+  "username": "ab",
+  "dateOfBirth": null,
+  "address": {
+    "street": "",
+    "city": "Brussels",
+    "postalCode": "1000",
+    "countryCode": "BE"
+  }
+}
+
+Expected Status: 400 Bad Request
+Expected Response:
+{
+  "timestamp": "...",
+  "status": 400,
+  "error": "Validation Failed",
+  "message": "Invalid input fields",
+  "details": [
+    "name: Full name is required",
+    "username: Username must be between 4 and 30 characters",
+    "dateOfBirth: Date of birth is required",
+    "address.street: Street is required"
+  ]
+}
+
+--------------------------------------------------------------------------------
+CASE 10: ERROR - INVALID LOGIN CREDENTIALS (WRONG PASSWORD)
+--------------------------------------------------------------------------------
+Method:  POST
+URL:     http://localhost:8080/login
+Headers: Content-Type: application/json
+
+Request Body (Copy-Paste):
+{
+  "username": "jandevries",
+  "password": "WrongPassword123!"
+}
+
+Expected Status: 401 Unauthorized
+Expected Response:
+{
+  "timestamp": "...",
+  "status": 401,
+  "error": "Authentication Failed",
+  "message": "Invalid username or password",
+  "details": []
+}
+
+--------------------------------------------------------------------------------
+CASE 11: ERROR - OVERVIEW WITHOUT TOKEN OR WITH INVALID TOKEN
+--------------------------------------------------------------------------------
+Method:  GET
+URL:     http://localhost:8080/overview
+Headers: Authorization: Bearer invalid-token-12345
+Body:    (None)
+
+Expected Status: 401 Unauthorized
+Expected Response:
+{
+  "timestamp": "...",
+  "status": 401,
+  "error": "Authentication Failed",
+  "message": "Invalid or expired session token. Please log in again.",
+  "details": []
+}
+
+--------------------------------------------------------------------------------
+CASE 12: ERROR - LEGACY DATABASE RATE LIMIT EXCEEDED (> 2 REQUESTS / SEC)
+--------------------------------------------------------------------------------
+How to trigger:
+Click "Send" 3 times rapidly within 1 second on GET http://localhost:8080/overview
+(or run in terminal: for i in 1 2 3; do curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/overview; done)
+
+Expected Status on 3rd Request: 429 Too Many Requests
+Expected Response:
+{
+  "timestamp": "...",
+  "status": 429,
+  "error": "Rate Limit Exceeded",
+  "message": "System busy: legacy database limit of 2 requests/sec reached. Please retry shortly.",
+  "details": []
+}
+================================================================================
