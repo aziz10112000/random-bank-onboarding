@@ -23,5 +23,5 @@ Backend REST API built with **Java 16** and **Spring Boot 2.7.18** enabling remo
 ### Steps
 1. **Clone the repository:**
    ```bash
-   git clone <your-git-repository-url>
-   cd random-bank-onboarding
+   git clone https://github.com/aziz10112000/random-bank-onboarding.git
+cd random-bank-onboarding
