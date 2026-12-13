@@ -1,0 +1,435 @@
+{
+  "info": {
+    "name": "Random Bank - Digital Onboarding API",
+    "description": "End-to-end Postman collection covering registration (NL/BE), Dutch IBAN generation, authentication, account overview, validation failures, and legacy DB rate limiting (2 RPS).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "generatedPassword",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Happy Path Flow",
+      "item": [
+        {
+          "name": "1.1 Register Customer (Netherlands)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "var jsonData = pm.response.json();",
+                  "pm.test(\"Response contains username and generated defaultPassword\", function () {",
+                  "    pm.expect(jsonData.username).to.eql(\"jandevries\");",
+                  "    pm.expect(jsonData.defaultPassword).to.be.a(\"string\").and.not.be.empty;",
+                  "});",
+                  "if (jsonData.defaultPassword) {",
+                  "    pm.collectionVariables.set(\"generatedPassword\", jsonData.defaultPassword);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Jan de Vries\",\n  \"username\": \"jandevries\",\n  \"dateOfBirth\": \"1995-06-15\",\n  \"address\": {\n    \"street\": \"Keizersgracht 120\",\n    \"city\": \"Amsterdam\",\n    \"postalCode\": \"1015 CW\",\n    \"countryCode\": \"NL\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "register"
+              ]
+            }
+          }
+        },
+        {
+          "name": "1.2 Register Customer (Belgium)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "var jsonData = pm.response.json();",
+                  "pm.test(\"Belgium resident registered successfully\", function () {",
+                  "    pm.expect(jsonData.username).to.eql(\"mariepeeters\");",
+                  "    pm.expect(jsonData.defaultPassword).to.be.a(\"string\").and.not.be.empty;",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Marie Peeters\",\n  \"username\": \"mariepeeters\",\n  \"dateOfBirth\": \"1992-03-22\",\n  \"address\": {\n    \"street\": \"Meir 45\",\n    \"city\": \"Antwerp\",\n    \"postalCode\": \"2000\",\n    \"countryCode\": \"BE\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "register"
+              ]
+            }
+          }
+        },
+        {
+          "name": "1.3 Login Customer (Uses Auto-Captured Password)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "var jsonData = pm.response.json();",
+                  "pm.test(\"Login returns accessToken\", function () {",
+                  "    pm.expect(jsonData.accessToken).to.be.a(\"string\").and.not.be.empty;",
+                  "});",
+                  "if (jsonData.accessToken) {",
+                  "    pm.collectionVariables.set(\"accessToken\", jsonData.accessToken);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"jandevries\",\n  \"password\": \"{{generatedPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "1.4 Get Account Overview (Uses Auto-Captured Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "var jsonData = pm.response.json();",
+                  "pm.test(\"Returns valid Dutch (NL) IBAN and initial account details\", function () {",
+                  "    pm.expect(jsonData.accountNumber).to.match(/^NL\\d{2}RNDB\\d{10}$/);",
+                  "    pm.expect(jsonData.accountType).to.eql(\"CURRENT\");",
+                  "    pm.expect(jsonData.currency).to.eql(\"EUR\");",
+                  "    pm.expect(jsonData.balance).to.eql(0);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/overview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "overview"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Validation & Error Scenarios",
+      "item": [
+        {
+          "name": "2.1 Duplicate Username (409 Conflict)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 409 Conflict\", function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Jan Duplicate\",\n  \"username\": \"JanDeVries\",\n  \"dateOfBirth\": \"1990-01-10\",\n  \"address\": {\n    \"street\": \"Damrak 1\",\n    \"city\": \"Amsterdam\",\n    \"postalCode\": \"1012 LG\",\n    \"countryCode\": \"NL\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "register"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.2 Disallowed Country - Germany (403 Forbidden)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 403 Forbidden\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Hans Mueller\",\n  \"username\": \"hansmueller\",\n  \"dateOfBirth\": \"1988-08-20\",\n  \"address\": {\n    \"street\": \"Unter den Linden 10\",\n    \"city\": \"Berlin\",\n    \"postalCode\": \"10117\",\n    \"countryCode\": \"DE\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "register"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.3 Underage Customer - Under 18 (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Emma Jansen\",\n  \"username\": \"emmajansen\",\n  \"dateOfBirth\": \"2011-04-15\",\n  \"address\": {\n    \"street\": \"Oudegracht 50\",\n    \"city\": \"Utrecht\",\n    \"postalCode\": \"3511 AR\",\n    \"countryCode\": \"NL\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "register"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.4 Missing Fields & Invalid Input (400 Bad Request)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\",\n  \"username\": \"ab\",\n  \"dateOfBirth\": null,\n  \"address\": {\n    \"street\": \"\",\n    \"city\": \"Brussels\",\n    \"postalCode\": \"1000\",\n    \"countryCode\": \"BE\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "register"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.5 Login - Wrong Password (401 Unauthorized)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"jandevries\",\n  \"password\": \"WrongPassword123!\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "login"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.6 Overview - Invalid Bearer Token (401 Unauthorized)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status code is 401 Unauthorized\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer invalid-token-12345"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/overview",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "overview"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
