@@ -13,23 +13,22 @@ public class IbanGeneratorService {
     private final BankProperties bankProperties;
 
     public String generateDutchIban(long accountSequence) {
-        String bankCode = bankProperties.getBankCode().toUpperCase(); // e.g., RNDB
+        String bankCode = bankProperties.getBankCode().toUpperCase();
         String tenDigitAccount = String.format("%010d", accountSequence % 10_000_000_000L);
 
-        // Step 1: Move country code + dummy '00' check digits to the end
+        // ISO 13616: Move country code + dummy '00' check digits to the end
         String rearranged = bankCode + tenDigitAccount + "NL00";
 
-        // Step 2: Convert letters to numbers (A=10 ... Z=35)
+        // Convert letters A-Z to 10-35; keep digits 0-9 as-is
         StringBuilder numericRepresentation = new StringBuilder();
         for (char ch : rearranged.toCharArray()) {
-            if (Character.isLetter(ch)) {
-                numericRepresentation.append(Character.getNumericValue(ch));
+            if (ch >= 'A' && ch <= 'Z') {
+                numericRepresentation.append(ch - 'A' + 10);
             } else {
                 numericRepresentation.append(ch);
             }
         }
 
-        // Step 3: Calculate MOD-97 check digits
         BigInteger ibanNumber = new BigInteger(numericRepresentation.toString());
         int remainder = ibanNumber.mod(BigInteger.valueOf(97)).intValue();
         int checkDigits = 98 - remainder;

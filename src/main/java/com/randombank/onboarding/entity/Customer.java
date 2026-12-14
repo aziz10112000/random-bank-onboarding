@@ -1,7 +1,7 @@
 package com.randombank.onboarding.entity;
 
+import jakarta.persistence.*;
 import lombok.*;
-import javax.persistence.*;
 import java.time.LocalDate;
 
 @Entity
@@ -13,30 +13,35 @@ public class Customer {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 100)
     private String fullName;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false, unique = true, length = 30)
     private String username;
 
-    @Column(nullable = false)
-    private String password; // Plaintext per assignment spec ("password encryption is not required")
+    @Column(nullable = false, length = 64)
+    private String password;
 
     @Column(nullable = false)
     private LocalDate dateOfBirth;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 120)
     private String streetAddress;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 80)
     private String city;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 12)
     private String postalCode;
 
     @Column(nullable = false, length = 2)
-    private String countryCode; // ISO-3166 alpha-2 (e.g., NL, BE)
+    private String countryCode;
 
-    @OneToOne(mappedBy = "customer", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    @OneToOne(mappedBy = "customer", cascade = CascadeType.ALL, fetch = FetchType.LAZY, optional = false)
     private BankAccount bankAccount;
+
+    public void attachAccount(BankAccount account) {
+        this.bankAccount = account;
+        account.setCustomer(this);
+    }
 }

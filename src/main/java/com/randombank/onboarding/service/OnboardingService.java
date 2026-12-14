@@ -6,18 +6,27 @@ import com.randombank.onboarding.entity.BankAccount;
 import com.randombank.onboarding.entity.Customer;
 import com.randombank.onboarding.exception.CountryNotAllowedException;
 import com.randombank.onboarding.exception.InvalidCredentialsException;
+import com.randombank.onboarding.exception.UnderageCustomerException;
 import com.randombank.onboarding.exception.UsernameAlreadyExistsException;
 import com.randombank.onboarding.repository.BankAccountRepository;
 import com.randombank.onboarding.repository.CustomerRepository;
 import com.randombank.onboarding.security.TokenService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.Period;
+
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OnboardingService {
+
+    private static final int MINIMUM_AGE_YEARS = 18;
 
     private final CustomerRepository customerRepository;
     private final BankAccountRepository bankAccountRepository;
@@ -28,78 +37,108 @@ public class OnboardingService {
 
     @Transactional
     public RegisterResponse register(RegisterRequest request) {
-        String country = request.address().countryCode().trim().toUpperCase();
+        String normalizedUsername = request.getUsername().trim();
+        String country = request.getAddress().getCountryCode().trim().toUpperCase();
+
+        log.info("Processing registration request for username='{}', country='{}'", normalizedUsername, country);
+
+        // 1. Country eligibility check
         boolean isCountryAllowed = bankProperties.getAllowedCountries().stream()
                 .anyMatch(c -> c.equalsIgnoreCase(country));
-
         if (!isCountryAllowed) {
+            log.warn("Registration rejected for username='{}': unsupported country '{}'", normalizedUsername, country);
             throw new CountryNotAllowedException(
                     "Registration is currently restricted to residents of: " + bankProperties.getAllowedCountries());
         }
 
-        if (customerRepository.existsByUsernameIgnoreCase(request.username().trim())) {
-            throw new UsernameAlreadyExistsException(
-                    "Username '" + request.username() + "' is already taken. Please choose another.");
+        // 2. Age eligibility check (18+)
+        int age = Period.between(request.getDateOfBirth(), LocalDate.now()).getYears();
+        if (age < MINIMUM_AGE_YEARS) {
+            log.warn("Registration rejected for username='{}': applicant is underage (age={})", normalizedUsername, age);
+            throw new UnderageCustomerException("Customer must be at least 18 years old to register");
         }
 
+        // 3. Unique username check
+        if (customerRepository.existsByUsernameIgnoreCase(normalizedUsername)) {
+            log.warn("Registration rejected: username '{}' is already taken", normalizedUsername);
+            throw new UsernameAlreadyExistsException(
+                    "Username '" + normalizedUsername + "' is already taken. Please choose another.");
+        }
+
+        // 4. Generate credentials and IBAN BEFORE saving (zero PENDING updates)
         String defaultPassword = passwordGeneratorService.generateDefaultPassword();
+        Long nextSequence = bankAccountRepository.getNextAccountSequence();
+        String generatedIban = ibanGeneratorService.generateDutchIban(nextSequence);
 
         Customer customer = Customer.builder()
-                .fullName(request.name().trim())
-                .username(request.username().trim())
+                .fullName(request.getName().trim())
+                .username(normalizedUsername)
                 .password(defaultPassword)
-                .dateOfBirth(request.dateOfBirth())
-                .streetAddress(request.address().street().trim())
-                .city(request.address().city().trim())
-                .postalCode(request.address().postalCode().trim())
+                .dateOfBirth(request.getDateOfBirth())
+                .streetAddress(request.getAddress().getStreet().trim())
+                .city(request.getAddress().getCity().trim())
+                .postalCode(request.getAddress().getPostalCode().trim().toUpperCase())
                 .countryCode(country)
                 .build();
 
-        Customer savedCustomer = customerRepository.save(customer);
-
         BankAccount account = BankAccount.builder()
-                .customer(savedCustomer)
-                .iban("PENDING")
+                .iban(generatedIban)
                 .accountType(bankProperties.getDefaultAccountType())
                 .balance(bankProperties.getInitialBalance())
                 .currency(bankProperties.getDefaultCurrency())
                 .build();
 
-        BankAccount savedAccount = bankAccountRepository.save(account);
-        savedAccount.setIban(ibanGeneratorService.generateDutchIban(savedAccount.getAccountSequence()));
-        bankAccountRepository.save(savedAccount);
+        customer.attachAccount(account);
+        customerRepository.save(customer); // Single cascade persist
 
-        return new RegisterResponse(
-                "Registration successful. Please use your generated password to log in.",
-                savedCustomer.getUsername(),
-                defaultPassword
-        );
+        log.info("Customer '{}' successfully onboarded with IBAN '{}'", normalizedUsername, generatedIban);
+
+        RegisterResponse response = new RegisterResponse();
+        response.setMessage("Registration successful. Please use your generated password to log in.");
+        response.setUsername(normalizedUsername);
+        response.setDefaultPassword(defaultPassword);
+        return response;
     }
 
     @Transactional(readOnly = true)
     public LoginResponse login(LoginRequest request) {
-        Customer customer = customerRepository.findByUsernameIgnoreCase(request.username().trim())
-                .orElseThrow(() -> new InvalidCredentialsException("Invalid username or password"));
+        String normalizedUsername = request.getUsername().trim();
+        log.info("Login attempt for username='{}'", normalizedUsername);
 
-        if (!customer.getPassword().equals(request.password())) {
+        Customer customer = customerRepository.findByUsernameIgnoreCase(normalizedUsername)
+                .orElseThrow(() -> {
+                    log.warn("Login failed: unknown username '{}'", normalizedUsername);
+                    return new InvalidCredentialsException("Invalid username or password");
+                });
+
+        if (!customer.getPassword().equals(request.getPassword())) {
+            log.warn("Login failed: invalid password for username '{}'", normalizedUsername);
             throw new InvalidCredentialsException("Invalid username or password");
         }
 
         String token = tokenService.issueToken(customer.getUsername());
-        return new LoginResponse("Login successful", customer.getUsername(), token);
+        log.info("Login successful for username='{}'", customer.getUsername());
+
+        LoginResponse response = new LoginResponse();
+        response.setMessage("Login successful");
+        response.setUsername(customer.getUsername());
+        response.setAccessToken(token);
+        return response;
     }
 
     @Transactional(readOnly = true)
     @Cacheable(value = "accountOverview", key = "#username.toLowerCase()")
     public AccountOverviewResponse getAccountOverview(String username) {
-        BankAccount account = bankAccountRepository.findByCustomerUsernameIgnoreCase(username)
-                .orElseThrow(() -> new InvalidCredentialsException("No bank account found for user"));
+        log.debug("Cache miss for account overview — querying database for username='{}'", username);
 
-        return new AccountOverviewResponse(
-                account.getIban(),
-                account.getAccountType(),
-                account.getBalance(),
-                account.getCurrency()
-        );
+        BankAccount account = bankAccountRepository.findByCustomerUsernameIgnoreCase(username)
+                .orElseThrow(() -> new InvalidCredentialsException("No bank account found for authenticated user"));
+
+        AccountOverviewResponse response = new AccountOverviewResponse();
+        response.setAccountNumber(account.getIban());
+        response.setAccountType(account.getAccountType());
+        response.setBalance(account.getBalance().setScale(2, java.math.RoundingMode.HALF_UP).doubleValue());
+        response.setCurrency(account.getCurrency());
+        return response;
     }
 }

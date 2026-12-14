@@ -1,0 +1,278 @@
+openapi: 3.0.3
+info:
+  title: Random Bank Digital Onboarding API
+  description: Contract-first REST API for remote customer onboarding, Dutch (NL) IBAN generation, authentication, and account overview.
+  version: 2.0.0
+servers:
+  - url: http://localhost:8080
+    description: Local Development Server
+
+paths:
+  /register:
+    post:
+      tags:
+        - Onboarding
+      summary: Register a new customer and open a bank account
+      operationId: registerCustomer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Customer registered and account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisterResponse'
+        '400':
+          description: Validation error (underage, invalid characters, missing/malformed fields)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '403':
+          description: Country not supported
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '409':
+          description: Username already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '429':
+          description: Legacy database rate limit exceeded (max 2 requests/sec)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+
+  /login:
+    post:
+      tags:
+        - Onboarding
+      summary: Authenticate customer and issue session token
+      operationId: loginCustomer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '401':
+          description: Invalid username or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '429':
+          description: Legacy database rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+
+  /overview:
+    get:
+      tags:
+        - Onboarding
+      summary: Retrieve authenticated customer account overview
+      operationId: getAccountOverview
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Account overview retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountOverviewResponse'
+        '401':
+          description: Missing, invalid, or expired Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+        '429':
+          description: Legacy database rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required:
+        - name
+        - username
+        - dateOfBirth
+        - address
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          pattern: "^[\\p{L} .'-]+$"
+          example: "Jan de Vries"
+        username:
+          type: string
+          minLength: 4
+          maxLength: 30
+          pattern: "^[a-zA-Z0-9._-]+$"
+          example: "jandevries"
+        dateOfBirth:
+          type: string
+          format: date
+          example: "1995-06-15"
+        address:
+          $ref: '#/components/schemas/AddressDto'
+
+    AddressDto:
+      type: object
+      required:
+        - street
+        - city
+        - postalCode
+        - countryCode
+      properties:
+        street:
+          type: string
+          minLength: 2
+          maxLength: 120
+          pattern: "^[\\p{L}0-9 .,'/-]+$"
+          example: "Keizersgracht 120"
+        city:
+          type: string
+          minLength: 2
+          maxLength: 80
+          pattern: "^[\\p{L} .'-]+$"
+          example: "Amsterdam"
+        postalCode:
+          type: string
+          minLength: 4
+          maxLength: 12
+          pattern: "^[A-Z0-9 -]+$"
+          example: "1015 CW"
+        countryCode:
+          type: string
+          minLength: 2
+          maxLength: 2
+          pattern: "^[A-Za-z]{2}$"
+          example: "NL"
+
+    RegisterResponse:
+      type: object
+      required:
+        - message
+        - username
+        - defaultPassword
+      properties:
+        message:
+          type: string
+        username:
+          type: string
+        defaultPassword:
+          type: string
+
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 4
+          maxLength: 30
+          pattern: "^[a-zA-Z0-9._-]+$"
+        password:
+          type: string
+          minLength: 8
+          maxLength: 64
+
+    LoginResponse:
+      type: object
+      required:
+        - message
+        - username
+        - accessToken
+      properties:
+        message:
+          type: string
+        username:
+          type: string
+        accessToken:
+          type: string
+
+    AccountOverviewResponse:
+      type: object
+      required:
+        - accountNumber
+        - accountType
+        - balance
+        - currency
+      properties:
+        accountNumber:
+          type: string
+          example: "NL39RNDB1000000001"
+        accountType:
+          type: string
+          example: "CURRENT"
+        balance:
+          type: number
+          format: double
+          example: 0.00
+        currency:
+          type: string
+          example: "EUR"
+
+    ApiErrorResponse:
+      type: object
+      required:
+        - timestamp
+        - status
+        - error
+        - message
+        - path
+        - details
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        error:
+          type: string
+        message:
+          type: string
+        path:
+          type: string
+        details:
+          type: array
+          items:
+            type: string

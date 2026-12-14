@@ -1,27 +1,22 @@
 package com.randombank.onboarding.entity;
 
+import jakarta.persistence.*;
 import lombok.*;
-import javax.persistence.*;
 import java.math.BigDecimal;
 
 @Entity
 @Table(name = "bank_accounts")
-@Getter 
-@Setter 
-@NoArgsConstructor 
-@AllArgsConstructor 
-@Builder
+@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class BankAccount {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "account_seq_gen")
-    @SequenceGenerator(name = "account_seq_gen", sequenceName = "account_number_seq", initialValue = 1000000001, allocationSize = 1)
-    private Long accountSequence;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @Column(nullable = false, unique = true, length = 18)
     private String iban;
 
-    @Column(nullable = false)
+    @Column(nullable = false, length = 20)
     private String accountType;
 
     @Column(nullable = false, precision = 19, scale = 2)
