@@ -10,14 +10,14 @@ import com.randombank.onboarding.exception.UnderageCustomerException;
 import com.randombank.onboarding.exception.UsernameAlreadyExistsException;
 import com.randombank.onboarding.repository.BankAccountRepository;
 import com.randombank.onboarding.repository.CustomerRepository;
-import com.randombank.onboarding.security.TokenService;
+import com.randombank.onboarding.security.JwtService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.Period;
 
@@ -32,7 +32,7 @@ public class OnboardingService {
     private final BankAccountRepository bankAccountRepository;
     private final IbanGeneratorService ibanGeneratorService;
     private final PasswordGeneratorService passwordGeneratorService;
-    private final TokenService tokenService;
+    private final JwtService jwtService;
     private final BankProperties bankProperties;
 
     @Transactional
@@ -65,7 +65,7 @@ public class OnboardingService {
                     "Username '" + normalizedUsername + "' is already taken. Please choose another.");
         }
 
-        // 4. Generate credentials and IBAN BEFORE saving (zero PENDING updates)
+        // 4. Generate credentials and IBAN before persisting (single cascade save, zero PENDING state)
         String defaultPassword = passwordGeneratorService.generateDefaultPassword();
         Long nextSequence = bankAccountRepository.getNextAccountSequence();
         String generatedIban = ibanGeneratorService.generateDutchIban(nextSequence);
@@ -89,7 +89,7 @@ public class OnboardingService {
                 .build();
 
         customer.attachAccount(account);
-        customerRepository.save(customer); // Single cascade persist
+        customerRepository.save(customer);
 
         log.info("Customer '{}' successfully onboarded with IBAN '{}'", normalizedUsername, generatedIban);
 
@@ -116,7 +116,7 @@ public class OnboardingService {
             throw new InvalidCredentialsException("Invalid username or password");
         }
 
-        String token = tokenService.issueToken(customer.getUsername());
+        String token = jwtService.generateToken(customer.getUsername());
         log.info("Login successful for username='{}'", customer.getUsername());
 
         LoginResponse response = new LoginResponse();
@@ -137,7 +137,7 @@ public class OnboardingService {
         AccountOverviewResponse response = new AccountOverviewResponse();
         response.setAccountNumber(account.getIban());
         response.setAccountType(account.getAccountType());
-        response.setBalance(account.getBalance().setScale(2, java.math.RoundingMode.HALF_UP).doubleValue());
+        response.setBalance(account.getBalance().setScale(2, RoundingMode.HALF_UP).doubleValue());
         response.setCurrency(account.getCurrency());
         return response;
     }

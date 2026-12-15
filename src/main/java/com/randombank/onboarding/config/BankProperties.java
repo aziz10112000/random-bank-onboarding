@@ -1,25 +1,37 @@
 package com.randombank.onboarding.config;
 
-import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.context.annotation.Configuration;
+import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.List;
 
-@Data
-@Configuration
+@Getter
+@Setter
+@Component
 @ConfigurationProperties(prefix = "randombank")
 public class BankProperties {
-    private String bankCode;
-    private String defaultCurrency;
-    private String defaultAccountType;
-    private BigDecimal initialBalance;
-    private List<String> allowedCountries;
-    private RateLimit rateLimit = new RateLimit();
 
-    @Data
+    private String bankCode = "RNDB";
+    private String defaultCurrency = "EUR";
+    private String defaultAccountType = "CURRENT";
+    private BigDecimal initialBalance = BigDecimal.ZERO;
+    private List<String> allowedCountries = List.of("NL", "BE");
+    private RateLimit rateLimit = new RateLimit();
+    private Jwt jwt = new Jwt();
+
+    @Getter
+    @Setter
     public static class RateLimit {
         private int maxRequestsPerSecond = 2;
+    }
+
+    @Getter
+    @Setter
+    public static class Jwt {
+        private String secret = "RandomBankSuperSecretSigningKeyForHmacSha256MustBeAtLeast32Bytes!";
+        private long expirationSeconds = 900;
     }
 }

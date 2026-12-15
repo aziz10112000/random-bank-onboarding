@@ -1,5 +1,6 @@
 package com.randombank.onboarding.config;
 
+import com.randombank.onboarding.security.JwtAuthInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -10,10 +11,16 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final RateLimitInterceptor rateLimitInterceptor;
+    private final JwtAuthInterceptor jwtAuthInterceptor;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(rateLimitInterceptor)
-                .addPathPatterns("/register", "/login", "/overview");
+                .addPathPatterns("/register", "/login", "/overview")
+                .order(1);
+
+        registry.addInterceptor(jwtAuthInterceptor)
+                .addPathPatterns("/overview")
+                .order(2);
     }
 }
